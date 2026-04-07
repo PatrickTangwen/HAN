@@ -1,0 +1,3 @@
+model,Input,disease,fusion_mode,f1,auc,acc,precision,error
+HAN,icd only,CKD,none,,,,,
+HAN,icd + static,CKD,late,,,,,

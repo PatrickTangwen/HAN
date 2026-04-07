@@ -1,9 +1,18 @@
 import numpy as np
 import pickle as pkl
-import networkx as nx
-import scipy.sparse as sp
-from scipy.sparse.linalg.eigen.arpack import eigsh
 import sys
+
+try:
+    import networkx as nx
+except ImportError:  # pragma: no cover - optional dependency for citation datasets
+    nx = None
+
+try:
+    import scipy.sparse as sp
+    from scipy.sparse.linalg.eigen.arpack import eigsh
+except ImportError:  # pragma: no cover - optional dependency for citation datasets
+    sp = None
+    eigsh = None
 
 """
  Prepare adjacency matrix by expanding up to a given neighbourhood.
@@ -46,6 +55,8 @@ def sample_mask(idx, l):
 
 def load_data(dataset_str):  # {'pubmed', 'citeseer', 'cora'}
     """Load data."""
+    if nx is None or sp is None:
+        raise ImportError('networkx and scipy are required for load_data().')
     names = ['x', 'y', 'tx', 'ty', 'allx', 'ally', 'graph']
     objects = []
     for i in range(len(names)):
@@ -100,6 +111,8 @@ def load_data(dataset_str):  # {'pubmed', 'citeseer', 'cora'}
 
 def sparse_to_tuple(sparse_mx):
     """Convert sparse matrix to tuple representation."""
+    if sp is None:
+        raise ImportError('scipy is required for sparse_to_tuple().')
 
     def to_tuple(mx):
         if not sp.isspmatrix_coo(mx):
@@ -120,6 +133,8 @@ def sparse_to_tuple(sparse_mx):
 
 def standardize_data(f, train_mask):
     """Standardize feature matrix and convert to tuple representation"""
+    if sp is None:
+        raise ImportError('scipy is required for standardize_data().')
     # standardize data
     f = f.todense()
     mu = f[train_mask == True, :].mean(axis=0)
@@ -133,6 +148,8 @@ def standardize_data(f, train_mask):
 
 def preprocess_features(features):
     """Row-normalize feature matrix and convert to tuple representation"""
+    if sp is None:
+        raise ImportError('scipy is required for preprocess_features().')
     rowsum = np.array(features.sum(1))
     r_inv = np.power(rowsum, -1).flatten()
     r_inv[np.isinf(r_inv)] = 0.
@@ -143,6 +160,8 @@ def preprocess_features(features):
 
 def normalize_adj(adj):
     """Symmetrically normalize adjacency matrix."""
+    if sp is None:
+        raise ImportError('scipy is required for normalize_adj().')
     adj = sp.coo_matrix(adj)
     rowsum = np.array(adj.sum(1))
     d_inv_sqrt = np.power(rowsum, -0.5).flatten()
@@ -153,5 +172,7 @@ def normalize_adj(adj):
 
 def preprocess_adj(adj):
     """Preprocessing of adjacency matrix for simple GCN model and conversion to tuple representation."""
+    if sp is None:
+        raise ImportError('scipy is required for preprocess_adj().')
     adj_normalized = normalize_adj(adj + sp.eye(adj.shape[0]))
     return sparse_to_tuple(adj_normalized)

@@ -11,12 +11,12 @@ class BaseGAttN:
 
     def training(loss, lr, l2_coef):
         # weight decay
-        vars = tf.trainable_variables()
+        vars = tf.compat.v1.trainable_variables()
         lossL2 = tf.add_n([tf.nn.l2_loss(v) for v in vars if v.name not
                            in ['bias', 'gamma', 'b', 'g', 'beta']]) * l2_coef
 
         # optimizer
-        opt = tf.train.AdamOptimizer(learning_rate=lr)
+        opt = tf.compat.v1.train.AdamOptimizer(learning_rate=lr)
 
         # training op
         train_op = opt.minimize(loss + lossL2)
@@ -32,7 +32,7 @@ class BaseGAttN:
 
     def confmat(logits, labels):
         preds = tf.argmax(logits, axis=1)
-        return tf.confusion_matrix(labels, preds)
+        return tf.math.confusion_matrix(labels, preds)
 
     ##########################
     # Adapted from tkipf/gcn #
@@ -81,10 +81,10 @@ class BaseGAttN:
         mask = tf.expand_dims(mask, -1)
 
         # Count true positives, true negatives, false positives and false negatives.
-        tp = tf.count_nonzero(predicted * labels * mask)
-        tn = tf.count_nonzero((predicted - 1) * (labels - 1) * mask)
-        fp = tf.count_nonzero(predicted * (labels - 1) * mask)
-        fn = tf.count_nonzero((predicted - 1) * labels * mask)
+        tp = tf.math.count_nonzero(predicted * labels * mask)
+        tn = tf.math.count_nonzero((predicted - 1) * (labels - 1) * mask)
+        fp = tf.math.count_nonzero(predicted * (labels - 1) * mask)
+        fn = tf.math.count_nonzero((predicted - 1) * labels * mask)
 
         # Calculate accuracy, precision, recall and F1 score.
         precision = tp / (tp + fp)

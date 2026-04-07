@@ -5,6 +5,11 @@ from utils import layers
 from models.base_gattn import BaseGAttN
 
 
+def _dense(inputs, out_sz):
+    layer = tf.compat.v1.keras.layers.Dense(out_sz, activation=None)
+    return layer(inputs)
+
+
 class GAT(BaseGAttN):
     def inference(inputs, nb_classes, nb_nodes, training, attn_drop, ffd_drop,
                   bias_mat, hid_units, n_heads, activation=tf.nn.elu, residual=False):
@@ -34,7 +39,7 @@ class GAT(BaseGAttN):
 class HeteGAT_multi(BaseGAttN):
     def inference(inputs_list, nb_classes, nb_nodes, training, attn_drop, ffd_drop,
                   bias_mat_list, hid_units, n_heads, activation=tf.nn.elu, residual=False,
-                  mp_att_size=128):
+                  mp_att_size=128, static_inputs=None, fusion_mode='none'):
         embed_list = []
         for inputs, bias_mat in zip(inputs_list, bias_mat_list):
             attns = []
@@ -62,16 +67,21 @@ class HeteGAT_multi(BaseGAttN):
                                                      time_major=False,
                                                      return_alphas=True)
 
+        clf_input = final_embed
+        if static_inputs is not None and fusion_mode == 'late':
+            # late fusion: 保持 HAN 主干只编码 ICD-derived graph，
+            # 在分类头前再拼接病人级 static feature。
+            clf_input = tf.concat([final_embed, static_inputs], axis=-1)
+
         out = []
         for i in range(n_heads[-1]):
       
-            out.append(tf.layers.dense(final_embed, nb_classes, activation=None))
+            out.append(_dense(clf_input, nb_classes))
         #     out.append(layers.attn_head(h_1, bias_mat=bias_mat,
         #                                 out_sz=nb_classes, activation=lambda x: x,
         #                                 in_drop=ffd_drop, coef_drop=attn_drop, residual=False))
         logits = tf.add_n(out) / n_heads[-1]
         # logits_list.append(logits)
-        print('de')
 
         logits = tf.expand_dims(logits, axis=0)
         return logits, final_embed, att_val
@@ -116,13 +126,12 @@ class HeteGAT_no_coef(BaseGAttN):
         # last layer for clf
         out = []
         for i in range(n_heads[-1]):
-            out.append(tf.layers.dense(final_embed, nb_classes, activation=None))
+            out.append(_dense(final_embed, nb_classes))
         #     out.append(layers.attn_head(h_1, bias_mat=bias_mat,
         #                                 out_sz=nb_classes, activation=lambda x: x,
         #                                 in_drop=ffd_drop, coef_drop=attn_drop, residual=False))
         logits = tf.add_n(out) / n_heads[-1]
         # logits_list.append(logits)
-        print('de')
         logits = tf.expand_dims(logits, axis=0)
         # if return_coef:
         #     return logits, final_embed, att_val, coef_list
@@ -190,7 +199,7 @@ class HeteGAT(BaseGAttN):
         # last layer for clf
         out = []
         for i in range(n_heads[-1]):
-            out.append(tf.layers.dense(final_embed, nb_classes, activation=None))
+            out.append(_dense(final_embed, nb_classes))
         #     out.append(layers.attn_head(h_1, bias_mat=bias_mat,
         #                                 out_sz=nb_classes, activation=lambda x: x,
         #                                 in_drop=ffd_drop, coef_drop=attn_drop, residual=False))

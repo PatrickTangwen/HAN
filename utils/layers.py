@@ -1,7 +1,28 @@
 import numpy as np
 import tensorflow as tf
 
-conv1d = tf.layers.conv1d
+def conv1d(inputs, out_sz, kernel_size, use_bias=True):
+    layer = tf.compat.v1.keras.layers.Conv1D(
+        filters=out_sz,
+        kernel_size=kernel_size,
+        use_bias=use_bias,
+    )
+    return layer(inputs)
+
+
+def _bias_add_3d(vals, out_sz):
+    """兼容 TF2 环境下的 3D bias add。"""
+    with tf.compat.v1.variable_scope(None, default_name='bias_add'):
+        bias = tf.compat.v1.get_variable(
+            'bias',
+            shape=[out_sz],
+            initializer=tf.zeros_initializer(),
+        )
+    return tf.nn.bias_add(vals, bias)
+
+
+def _conv1d(inputs, out_sz, use_bias=False):
+    return conv1d(inputs, out_sz, 1, use_bias=use_bias)
 
 
 def attn_head(seq, out_sz, bias_mat, activation, in_drop=0.0, coef_drop=0.0, residual=False,
@@ -17,11 +38,11 @@ def attn_head(seq, out_sz, bias_mat, activation, in_drop=0.0, coef_drop=0.0, res
     with tf.name_scope('my_attn'):
         if in_drop != 0.0:
             seq = tf.nn.dropout(seq, 1.0 - in_drop)
-        seq_fts = tf.layers.conv1d(seq, out_sz, 1, use_bias=False)
+        seq_fts = _conv1d(seq, out_sz, use_bias=False)
 
         
-        f_1 = tf.layers.conv1d(seq_fts, 1, 1)
-        f_2 = tf.layers.conv1d(seq_fts, 1, 1)
+        f_1 = _conv1d(seq_fts, 1, use_bias=True)
+        f_2 = _conv1d(seq_fts, 1, use_bias=True)
         
         logits = f_1 + tf.transpose(f_2, [0, 2, 1])
         coefs = tf.nn.softmax(tf.nn.leaky_relu(logits) + bias_mat)
@@ -32,7 +53,7 @@ def attn_head(seq, out_sz, bias_mat, activation, in_drop=0.0, coef_drop=0.0, res
             seq_fts = tf.nn.dropout(seq_fts, 1.0 - in_drop)
 
         vals = tf.matmul(coefs, seq_fts)
-        ret = tf.contrib.layers.bias_add(vals)
+        ret = _bias_add_3d(vals, out_sz)
 
         # residual connection
         if residual:
@@ -57,7 +78,7 @@ def attn_head_const_1(seq, out_sz, bias_mat, activation, in_drop=0.0, coef_drop=
     with tf.name_scope('my_attn'):
         if in_drop != 0.0:
             seq = tf.nn.dropout(seq, 1.0 - in_drop)
-        seq_fts = tf.layers.conv1d(seq, out_sz, 1, use_bias=False)
+        seq_fts = _conv1d(seq, out_sz, use_bias=False)
         
 
         logits = adj_mat 
@@ -69,7 +90,7 @@ def attn_head_const_1(seq, out_sz, bias_mat, activation, in_drop=0.0, coef_drop=
             seq_fts = tf.nn.dropout(seq_fts, 1.0 - in_drop)
 
         vals = tf.matmul(coefs, seq_fts)
-        ret = tf.contrib.layers.bias_add(vals)
+        ret = _bias_add_3d(vals, out_sz)
 
         # residual connection
         if residual:
@@ -87,11 +108,11 @@ def sp_attn_head(seq, out_sz, adj_mat, activation, nb_nodes, in_drop=0.0, coef_d
         if in_drop != 0.0:
             seq = tf.nn.dropout(seq, 1.0 - in_drop)
 
-        seq_fts = tf.layers.conv1d(seq, out_sz, 1, use_bias=False)
+        seq_fts = _conv1d(seq, out_sz, use_bias=False)
 
         # simplest self-attention possible
-        f_1 = tf.layers.conv1d(seq_fts, 1, 1)
-        f_2 = tf.layers.conv1d(seq_fts, 1, 1)
+        f_1 = _conv1d(seq_fts, 1, use_bias=True)
+        f_2 = _conv1d(seq_fts, 1, use_bias=True)
         logits = tf.sparse_add(adj_mat * f_1, adj_mat *
                                tf.transpose(f_2, [0, 2, 1]))
         lrelu = tf.SparseTensor(indices=logits.indices,
@@ -115,7 +136,7 @@ def sp_attn_head(seq, out_sz, adj_mat, activation, nb_nodes, in_drop=0.0, coef_d
         vals = tf.sparse_tensor_dense_matmul(coefs, seq_fts)
         vals = tf.expand_dims(vals, axis=0)
         vals.set_shape([1, nb_nodes, out_sz])
-        ret = tf.contrib.layers.bias_add(vals)
+        ret = _bias_add_3d(vals, out_sz)
 
         # residual connection
         if residual:
@@ -139,12 +160,13 @@ def SimpleAttLayer(inputs, attention_size, time_major=False, return_alphas=False
         # (T,B,D) => (B,T,D)
         inputs = tf.array_ops.transpose(inputs, [1, 0, 2])
 
-    hidden_size = inputs.shape[2].value  # D value - hidden size of the RNN layer
+    hidden_size = inputs.shape[-1]
+    hidden_size = hidden_size.value if hasattr(hidden_size, 'value') else int(hidden_size)
 
     # Trainable parameters
-    w_omega = tf.Variable(tf.random_normal([hidden_size, attention_size], stddev=0.1))
-    b_omega = tf.Variable(tf.random_normal([attention_size], stddev=0.1))
-    u_omega = tf.Variable(tf.random_normal([attention_size], stddev=0.1))
+    w_omega = tf.Variable(tf.random.normal([hidden_size, attention_size], stddev=0.1))
+    b_omega = tf.Variable(tf.random.normal([attention_size], stddev=0.1))
+    u_omega = tf.Variable(tf.random.normal([attention_size], stddev=0.1))
 
     with tf.name_scope('v'):
         # Applying fully connected layer with non-linear activation to each of the B*T timestamps;
